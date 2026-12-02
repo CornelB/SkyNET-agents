@@ -66,7 +66,7 @@ A job asks for a tier: `haiku`, `sonnet`, `opus` or `fable`, in rising order. `d
   | Backend | haiku | sonnet | opus | fable |
   |---------|-------|--------|------|-------|
   | codex | `luna` | `terra` | `sol` | `astra@high` |
-  | agy | `flash@medium` | `hydrogen@high` | `neon@xhigh` | `neon@xhigh`, `carbon@high` |
+  | agy | `hydrogen@medium` | `hydrogen@high` | `neon@xhigh` | `neon@xhigh`, `carbon@high` |
 
 - A tier in `backends.<name>.tiers` replaces that tier of the built-in map; the other tiers stay built in. `setup --map <backend>:<tier>=` with no entry removes the saved tier.
 - A backend serves a job when its map has an entry for the job's tier or for a higher one; the lowest such tier is used.

@@ -9,7 +9,7 @@ export const TIERS = Object.freeze(["haiku", "sonnet", "opus", "fable"]);
 // A tier in `backends.<name>.tiers` replaces that tier here.
 export const DEFAULT_TIERS = Object.freeze({
   codex: Object.freeze({ haiku: ["luna"], sonnet: ["terra"], opus: ["sol"], fable: ["astra@high"] }),
-  agy: Object.freeze({ haiku: ["flash@medium"], sonnet: ["hydrogen@high"], opus: ["neon@xhigh"], fable: ["neon@xhigh", "carbon@high"] })
+  agy: Object.freeze({ haiku: ["hydrogen@medium"], sonnet: ["hydrogen@high"], opus: ["neon@xhigh"], fable: ["neon@xhigh", "carbon@high"] })
 });
 
 export function tierMap(backend, cfg) {

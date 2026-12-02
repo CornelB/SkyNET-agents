@@ -47,7 +47,7 @@ A job asks for a tier (`delegate --tier`), named after the Claude families. Each
 |------------------|-------|--------|------|-------|
 | Claude           | Haiku | Sonnet | Opus | Fable |
 | OpenAI (`codex`) | Luna  | Terra  | Sol  | Astra |
-| Google (`agy`)   | Flash | Hydrogen | Neon | Neon, then Carbon |
+| Google (`agy`)   | Hydrogen | Hydrogen | Neon | Neon, then Carbon |
 | OpenRouter       | -     | -      | -    | -     |
 | Ollama           | -     | -      | -    | -     |
 
