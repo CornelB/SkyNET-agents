@@ -11,9 +11,9 @@ Resolve the plugin root as two directories above this skill's directory. Read th
 | Plan and execute delegated work | `codex-skills/workflow/SKILL.md` |
 | Orchestrate a feature across repositories | `codex-skills/orchestrate/SKILL.md` |
 | Delegate a task | `codex-skills/delegate/SKILL.md` |
-| Inspect jobs | `codex-skills/status/SKILL.md` |
-| Read job results | `codex-skills/result/SKILL.md` |
-| Cancel a job | `codex-skills/cancel/SKILL.md` |
+| Inspect jobs | `codex-skills/job-status/SKILL.md` |
+| Read job results | `codex-skills/job-result/SKILL.md` |
+| Cancel a job | `codex-skills/job-cancel/SKILL.md` |
 | Check provider usage | `skills/usage/SKILL.md` |
 | Act as the delegation agent | `agents/delegate.md` |
 | Summarize git history or diffs | `agents/git-summarizer.md` |

@@ -1,5 +1,5 @@
 ---
-name: status
+name: job-status
 description: List SkyNET jobs in the current repository.
 disable-model-invocation: true
 ---

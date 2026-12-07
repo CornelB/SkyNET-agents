@@ -1,5 +1,5 @@
 ---
-name: result
+name: job-result
 description: Show the output of a finished SkyNET job.
 disable-model-invocation: true
 ---

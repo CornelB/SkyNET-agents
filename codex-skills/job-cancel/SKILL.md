@@ -1,5 +1,5 @@
 ---
-name: cancel
+name: job-cancel
 description: Cancel a running SkyNET job by ID.
 disable-model-invocation: true
 ---

@@ -28,9 +28,9 @@ Then run `/skynet:setup`.
 | `/skynet:workflow <task>` | Plan a fan-out: each piece goes to you, a Claude subagent (model and effort set) or an external worker. |
 | `/skynet:orchestrate <feature>` | Make this session the orchestrator of a feature built by worker sessions, one lane per repository: scope gate, worker briefs, five-line reports, state file. |
 | `/skynet:delegate <task>` | Route, brief and start one or more jobs. |
-| `/skynet:status [job]` | One line per job: backend, mode, status, branch and merge state for write jobs, title. A running job whose worker died shows as failed. |
-| `/skynet:result [job]` | Show a finished job's output. |
-| `/skynet:cancel [job]` | Stop a running job. |
+| `/skynet:job-status [job]` | One line per job: backend, mode, status, branch and merge state for write jobs, title. A running job whose worker died shows as failed. |
+| `/skynet:job-result [job]` | Show a finished job's output. |
+| `/skynet:job-cancel [job]` | Stop a running job. |
 | skill `skynet:usage` | Usage lines from codexbar. |
 | agent `skynet:delegate` | The same delegation as a subagent type. |
 | agent `skynet:git-summarizer` | Summarizes long git logs and diffs. Read-only, haiku. |
