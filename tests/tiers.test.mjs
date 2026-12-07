@@ -171,11 +171,17 @@ test("an empty or lower-only map cannot serve the job and reads no list", () => 
 });
 
 test("openrouter uses the first exact id with its original spelling and no effort", () => {
-  assert.deepEqual(resolveTier("openrouter", { tiers: { opus: ["Acme/Big-3@high", "other/id"] } }, "sonnet", { listSlugs: noList }), {
+  assert.deepEqual(resolveTier("opencode-openrouter", { tiers: { opus: ["Acme/Big-3@high", "other/id"] } }, "sonnet", { listSlugs: noList }), {
     serves: true, tier: "opus", model: "Acme/Big-3", effort: null
   });
-  assert.deepEqual(resolveTier("openrouter", { tiers: { haiku: ["Acme/NoVersion"] } }, "haiku", { listSlugs: noList }), {
+  assert.deepEqual(resolveTier("opencode-openrouter", { tiers: { haiku: ["Acme/NoVersion"] } }, "haiku", { listSlugs: noList }), {
     serves: true, tier: "haiku", model: "Acme/NoVersion", effort: null
+  });
+});
+
+test("tokenlab uses exact ids too", () => {
+  assert.deepEqual(resolveTier("opencode-tokenlab", { tiers: { sonnet: ["DeepSeek-V4-Flash@high"] } }, "haiku", { listSlugs: noList }), {
+    serves: true, tier: "sonnet", model: "DeepSeek-V4-Flash", effort: null
   });
 });
 

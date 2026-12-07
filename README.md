@@ -1,12 +1,12 @@
 # skynet
 
-A Claude Code plugin that delegates work to Codex, Antigravity (`agy`), OpenRouter or local Ollama. It picks the backend from live usage (codexbar) and the machine's billing setup, so Claude and Codex quota lasts longer. Workers edit the tree directly and keep their own scratch files in a per-job temp dir (`$TMPDIR/skynet-job-<job id>`), so only the files a brief asks for change; the lead reviews the diff.
+A Claude Code plugin that delegates work to Codex, Antigravity (`agy`), OpenCode (OpenRouter, AMD Token Lab) or local Ollama. It picks the backend from live usage (codexbar) and the machine's billing setup, so Claude and Codex quota lasts longer. Workers edit the tree directly and keep their own scratch files in a per-job temp dir (`$TMPDIR/skynet-job-<job id>`), so only the files a brief asks for change; the lead reviews the diff.
 
 ## Needs
 
 - `node` 22+, `python3`, `git`
 - [`codexbar`](https://github.com/steipete/CodexBar) for usage
-- one or more of `codex`, `agy`, `opencode`, `ollama`. Ollama runs through `codex exec --oss`, so it needs `codex` too. OpenRouter runs through `opencode run` and needs `OPENROUTER_API_KEY`.
+- one or more of `codex`, `agy`, `opencode`, `ollama`. Ollama runs through `codex exec --oss`, so it needs `codex` too. OpenRouter (`opencode-openrouter`) and AMD Token Lab (`opencode-tokenlab`) run through `opencode run` and need `OPENROUTER_API_KEY` or `AMD_TOKENLAB_API_KEY`; Token Lab also needs its models named at setup.
 
 ## Install
 
@@ -49,9 +49,10 @@ A job asks for a tier (`delegate --tier`), named after the Claude families. Each
 | OpenAI (`codex`) | Luna  | Terra  | Sol  | Astra |
 | Google (`agy`)   | Hydrogen | Hydrogen | Neon | Neon, then Carbon |
 | OpenRouter       | -     | -      | -    | -     |
+| AMD Token Lab    | -     | -      | -    | -     |
 | Ollama           | -     | -      | -    | -     |
 
-Ollama and OpenRouter models vary per setup. Ollama serves the tier `OLLAMA_CODING_MODEL_TIER` declares, and every tier below it. OpenRouter joins a funnel only with a saved map.
+Ollama and OpenCode provider models vary per setup. Ollama serves the tier `OLLAMA_CODING_MODEL_TIER` declares, and every tier below it. An OpenCode provider joins a funnel only with a saved map.
 
 A backend serves a job when it has a model of the job's tier or a higher one.
 

@@ -25,14 +25,14 @@ const unexpected = () => assert.fail("this step must not be evaluated");
 
 test("write walks local, free, subscriptions by room, calling session, per-token", () => {
   const input = {
-    config: config({ codex: backend(), agy: backend(), openrouter: mapped("free"), ollama: backend("local") }),
+    config: config({ codex: backend(), agy: backend(), "opencode-openrouter": mapped("free"), ollama: backend("local") }),
     usage: [codex(40, 6), agy(10)], ollama: local
   };
   assert.equal(ask(input).step, "ollama");
-  assert.equal(ask({ ...input, not: ["ollama"] }).step, "openrouter");
-  assert.equal(ask({ ...input, not: ["ollama", "openrouter"] }).step, "agy");
-  assert.equal(ask({ ...input, not: ["ollama", "openrouter", "agy"] }).step, "codex");
-  assert.equal(ask({ ...input, not: ["ollama", "openrouter", "agy", "codex"] }).step, "claude");
+  assert.equal(ask({ ...input, not: ["ollama"] }).step, "opencode-openrouter");
+  assert.equal(ask({ ...input, not: ["ollama", "opencode-openrouter"] }).step, "agy");
+  assert.equal(ask({ ...input, not: ["ollama", "opencode-openrouter", "agy"] }).step, "codex");
+  assert.equal(ask({ ...input, not: ["ollama", "opencode-openrouter", "agy", "codex"] }).step, "claude");
   const paid = config({ codex: backend("per-token") });
   assert.equal(ask({ config: paid }).step, "claude");
   assert.equal(ask({ config: paid, usage: [claude(81)] }).step, "codex");
@@ -41,22 +41,22 @@ test("write walks local, free, subscriptions by room, calling session, per-token
 test("read omits local and walks free, subscriptions, calling session, per-token", () => {
   const input = {
     role: "read", usage: [codex(20, 6), agy(40)],
-    config: config({ codex: backend(), agy: backend(), openrouter: mapped("free"), ollama: backend("local") }),
+    config: config({ codex: backend(), agy: backend(), "opencode-openrouter": mapped("free"), ollama: backend("local") }),
     ollama: { ...local, select: unexpected, readGpu: unexpected }
   };
-  assert.equal(ask(input).step, "openrouter");
-  assert.equal(ask({ ...input, not: ["openrouter"] }).step, "codex");
-  assert.equal(ask({ ...input, not: ["openrouter", "codex"] }).step, "agy");
-  assert.equal(ask({ ...input, not: ["openrouter", "codex", "agy"] }).step, "claude");
-  const paid = { ...input, config: config({ openrouter: mapped() }) };
+  assert.equal(ask(input).step, "opencode-openrouter");
+  assert.equal(ask({ ...input, not: ["opencode-openrouter"] }).step, "codex");
+  assert.equal(ask({ ...input, not: ["opencode-openrouter", "codex"] }).step, "agy");
+  assert.equal(ask({ ...input, not: ["opencode-openrouter", "codex", "agy"] }).step, "claude");
+  const paid = { ...input, config: config({ "opencode-openrouter": mapped() }) };
   assert.equal(ask(paid).step, "claude");
-  assert.equal(ask({ ...paid, usage: [claude(81)] }).step, "openrouter");
+  assert.equal(ask({ ...paid, usage: [claude(81)] }).step, "opencode-openrouter");
 });
 
 test("advisor walks fable, opus, subscriptions, per-token and ignores the input tier", () => {
   const input = {
     role: "advisor", tier: "haiku", usage: [claude(20)],
-    config: config({ codex: backend(), agy: backend("free"), ollama: backend("local"), openrouter: mapped() }),
+    config: config({ codex: backend(), agy: backend("free"), ollama: backend("local"), "opencode-openrouter": mapped() }),
     ollama: { ...local, select: unexpected },
     resolve(name, tier) { assert.equal(tier, "fable"); return resolved(name, tier); }
   };
@@ -66,7 +66,7 @@ test("advisor walks fable, opus, subscriptions, per-token and ignores the input 
   assert.equal(second.tier, "opus");
   assert.equal(second.line, "→ claude opus (claude week 20%, claude FABLE ONLY 81%)");
   assert.equal(ask({ ...input, usage: [claude(81)] }).step, "codex");
-  assert.equal(ask({ ...input, usage: [claude(81)], not: ["codex"] }).step, "openrouter");
+  assert.equal(ask({ ...input, usage: [claude(81)], not: ["codex"] }).step, "opencode-openrouter");
 });
 
 test("advisor outside Claude omits both session steps, free and local backends", () => {
@@ -160,9 +160,22 @@ test("free and per-token backends never skip for quota", () => {
 });
 
 test("unmapped openrouter is absent from every funnel but can be forced", () => {
-  const cfg = config({ openrouter: backend("free") });
+  const cfg = config({ "opencode-openrouter": backend("free") });
   for (const role of ["write", "read", "advisor"]) assert.equal(ask({ role, config: cfg, resolve: unexpected }).step, "claude");
-  assert.equal(ask({ config: cfg, forced: "openrouter" }).backend, "openrouter");
+  assert.equal(ask({ config: cfg, forced: "opencode-openrouter" }).backend, "opencode-openrouter");
+});
+
+test("unmapped tokenlab is absent from every funnel but can be forced", () => {
+  const cfg = config({ "opencode-tokenlab": backend("free") });
+  for (const role of ["write", "read", "advisor"]) assert.equal(ask({ role, config: cfg, resolve: unexpected }).step, "claude");
+  assert.equal(ask({ config: cfg, forced: "opencode-tokenlab" }).backend, "opencode-tokenlab");
+});
+
+test("both mapped OpenCode providers sit in the free group, OpenRouter first", () => {
+  const input = { role: "read", config: config({ "opencode-tokenlab": mapped("free"), "opencode-openrouter": mapped("free"), codex: backend() }), usage: [codex(20, 6)] };
+  assert.equal(ask(input).step, "opencode-openrouter");
+  assert.equal(ask({ ...input, not: ["opencode-openrouter"] }).step, "opencode-tokenlab");
+  assert.equal(ask({ ...input, not: ["opencode-openrouter", "opencode-tokenlab"] }).step, "codex");
 });
 
 test("disabled and unsupported backends are omitted", () => {

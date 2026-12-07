@@ -16,6 +16,16 @@ test("config round trip with mode 0600", () => {
   assert.equal(fs.statSync(configPath(env)).mode & 0o777, 0o600);
 });
 
+test("a saved openrouter backend loads as opencode-openrouter", () => {
+  const env = { XDG_CONFIG_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "skynet-xdg-")) };
+  const old = { enabled: true, billing: "free", models: { coding: "c/x:free" }, tiers: { haiku: ["a/b"] } };
+  saveConfig({ timeoutMinutes: 5, backends: { codex: { enabled: true }, openrouter: old } }, env);
+  assert.deepEqual(loadConfig(env), { timeoutMinutes: 5, backends: { codex: { enabled: true }, "opencode-openrouter": old } });
+  // A config that already has the new name keeps it; the old key is dropped.
+  saveConfig({ backends: { openrouter: old, "opencode-openrouter": { enabled: false } } }, env);
+  assert.deepEqual(loadConfig(env).backends, { "opencode-openrouter": { enabled: false } });
+});
+
 test("configPath defaults to ~/.config", () => {
   assert.equal(configPath({ HOME: "/home/x" }), "/home/x/.config/skynet/config.json");
 });
@@ -34,7 +44,17 @@ test("detectBackends reads login and ollama models", () => {
   assert.equal(found.agy.installed, true);
   assert.deepEqual(found.ollama.models, ["qwen3.6:35b-a3b", "gemma4:26b"]);
   assert.equal(found.codexbar.installed, true);
-  assert.deepEqual(found.openrouter, { installed: true, keySet: true });
+  assert.deepEqual(found["opencode-openrouter"], { installed: true, keySet: true });
+});
+
+test("detectBackends sees each OpenCode provider's key on its own", () => {
+  const auth = (stdout) => (cmd, args) => (`${cmd} ${args.join(" ")}` === "opencode auth list" ? { status: 0, stdout } : { status: 0, stdout: "" });
+  const both = detectBackends({ run: auth("  OpenRouter  OPENROUTER_API_KEY  environment\n  AMD Token Lab (Global)  AMD_TOKENLAB_API_KEY  environment\n") });
+  assert.deepEqual(both["opencode-tokenlab"], { installed: true, keySet: true });
+  assert.deepEqual(both["opencode-openrouter"], { installed: true, keySet: true });
+  const tokenlab = detectBackends({ run: auth("AMD Token Lab (Global)  AMD_TOKENLAB_API_KEY  environment\n") });
+  assert.deepEqual(tokenlab["opencode-tokenlab"], { installed: true, keySet: true });
+  assert.deepEqual(tokenlab["opencode-openrouter"], { installed: true, keySet: false });
 });
 
 test("detectBackends marks missing CLIs", () => {
@@ -43,5 +63,6 @@ test("detectBackends marks missing CLIs", () => {
   assert.equal(found.codex.installed, false);
   assert.equal(found.codex.loggedIn, false);
   assert.deepEqual(found.ollama.models, []);
-  assert.deepEqual(found.openrouter, { installed: false, keySet: false });
+  assert.deepEqual(found["opencode-openrouter"], { installed: false, keySet: false });
+  assert.deepEqual(found["opencode-tokenlab"], { installed: false, keySet: false });
 });

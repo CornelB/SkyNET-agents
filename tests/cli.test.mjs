@@ -97,13 +97,13 @@ test("write briefs tell the worker not to commit", () => {
 });
 
 // Each backend gets the prompt its own way (stdin, -p=, argument), so check what the worker receives.
-for (const backend of ["codex", "ollama", "agy", "openrouter"]) {
+for (const backend of ["codex", "ollama", "agy", "opencode-openrouter"]) {
   test(`${backend} write workers get their own scratch dir outside the work tree`, () => {
     const { env, run, runWith } = setup();
     const log = path.join(tmp("skynet-prompt-"), "prompt.log");
     let extra = { FAKE_PROMPT_LOG: log };
     if (backend === "ollama") extra = { ...extra, ...withSelector(env, "echo 127.0.0.1:11435").extra };
-    if (backend === "openrouter") assert.equal(run("setup", "--enable", "openrouter").code, 0);
+    if (backend === "opencode-openrouter") assert.equal(run("setup", "--enable", "opencode-openrouter").code, 0);
     const r = runWith(extra, "delegate", "--tier", "sonnet", "--backend", backend, "--mode", "write", "--wait", "--", "edit");
     assert.equal(r.code, 0, r.err);
     const scratch = path.join(env.TMPDIR, `skynet-job-${r.out.split(" ")[0]}`);
@@ -275,16 +275,16 @@ test("setup saves the config from flags", () => {
   assert.deepEqual(saved.backends.codex, { enabled: true, billing: "per-token" });
   assert.deepEqual(saved.backends.agy, { enabled: false, billing: "subscription" });
   assert.deepEqual(saved.backends.ollama, { enabled: true, billing: "local" });
-  assert.deepEqual(saved.backends.openrouter, {
+  assert.deepEqual(saved.backends["opencode-openrouter"], {
     enabled: false,
     billing: "free",
     models: { reasoning: "thinkingmachines/inkling-small:free", coding: "poolside/laguna-s-2.1:free", decision: "nvidia/nemotron-3.5-lightning:free", fallback: "openrouter/free" }
   });
-  assert.equal(run("setup", "--enable", "openrouter", "--openrouter-coding-model", "a/b:free").code, 0);
+  assert.equal(run("setup", "--enable", "opencode-openrouter", "--opencode-openrouter-coding-model", "a/b:free").code, 0);
   const again = JSON.parse(fs.readFileSync(path.join(env.XDG_CONFIG_HOME, "skynet", "config.json"), "utf8"));
-  assert.equal(again.backends.openrouter.enabled, true);
-  assert.equal(again.backends.openrouter.models.coding, "a/b:free");
-  assert.equal(again.backends.openrouter.models.reasoning, "thinkingmachines/inkling-small:free");
+  assert.equal(again.backends["opencode-openrouter"].enabled, true);
+  assert.equal(again.backends["opencode-openrouter"].models.coding, "a/b:free");
+  assert.equal(again.backends["opencode-openrouter"].models.reasoning, "thinkingmachines/inkling-small:free");
   assert.equal(run("setup", "--enable", "grok").code, 2);
 });
 
@@ -384,25 +384,66 @@ test("wait blocks until the job ends, or times out with exit 3", async () => {
 
 test("openrouter write runs the coding model and read the reasoning model", () => {
   const { run } = setup();
-  assert.equal(run("setup", "--enable", "openrouter", "--openrouter-coding-model", "c/x:free", "--openrouter-reasoning-model", "r/x:free").code, 0);
-  assert.match(run("delegate", "--tier", "sonnet", "--backend", "openrouter", "--mode", "write", "--wait", "--", "x").out, /fake opencode: openrouter\/c\/x:free/);
-  assert.match(run("delegate", "--tier", "sonnet", "--backend", "openrouter", "--mode", "read", "--wait", "--", "x").out, /fake opencode: openrouter\/r\/x:free/);
+  assert.equal(run("setup", "--enable", "opencode-openrouter", "--opencode-openrouter-coding-model", "c/x:free", "--opencode-openrouter-reasoning-model", "r/x:free").code, 0);
+  assert.match(run("delegate", "--tier", "sonnet", "--backend", "opencode-openrouter", "--mode", "write", "--wait", "--", "x").out, /fake opencode: openrouter\/c\/x:free/);
+  assert.match(run("delegate", "--tier", "sonnet", "--backend", "opencode-openrouter", "--mode", "read", "--wait", "--", "x").out, /fake opencode: openrouter\/r\/x:free/);
 });
 
 test("a rate-limited openrouter job retries once on the fallback model", () => {
   const { run } = setup({ FAKE_RATE_LIMIT: "1" });
-  assert.equal(run("setup", "--enable", "openrouter").code, 0);
-  const r = run("delegate", "--tier", "sonnet", "--backend", "openrouter", "--mode", "read", "--wait", "--", "x");
+  assert.equal(run("setup", "--enable", "opencode-openrouter").code, 0);
+  const r = run("delegate", "--tier", "sonnet", "--backend", "opencode-openrouter", "--mode", "read", "--wait", "--", "x");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /fake opencode: openrouter\/openrouter\/free/);
 });
 
 test("a rate-limited job without a different fallback fails", () => {
   const { run } = setup({ FAKE_RATE_LIMIT: "1" });
-  assert.equal(run("setup", "--enable", "openrouter", "--openrouter-fallback-model", "thinkingmachines/inkling-small:free").code, 0);
-  const r = run("delegate", "--tier", "sonnet", "--backend", "openrouter", "--mode", "read", "--wait", "--", "x");
+  assert.equal(run("setup", "--enable", "opencode-openrouter", "--opencode-openrouter-fallback-model", "thinkingmachines/inkling-small:free").code, 0);
+  const r = run("delegate", "--tier", "sonnet", "--backend", "opencode-openrouter", "--mode", "read", "--wait", "--", "x");
   assert.equal(r.code, 1);
   assert.match(r.out, /429 rate limited/);
+});
+
+test("tokenlab has no default models: setup saves none, a job needs one, a flag sets it", () => {
+  const { env, run } = setup();
+  assert.equal(run("setup", "--enable", "opencode-tokenlab").code, 0);
+  assert.deepEqual(readConfig(env).backends["opencode-tokenlab"], { enabled: true, billing: "free", models: {} });
+  const none = run("delegate", "--tier", "sonnet", "--backend", "opencode-tokenlab", "--mode", "read", "--wait", "--", "x");
+  assert.equal(none.code, 1);
+  assert.equal(none.err, "skynet: opencode-tokenlab model not configured");
+  assert.equal(run("status").out, "no jobs");
+  assert.equal(run("setup", "--enable", "opencode-tokenlab", "--opencode-tokenlab-reasoning-model", "DeepSeek-V4-Flash").code, 0);
+  assert.deepEqual(readConfig(env).backends["opencode-tokenlab"].models, { reasoning: "DeepSeek-V4-Flash" });
+  assert.match(run("delegate", "--tier", "sonnet", "--backend", "opencode-tokenlab", "--mode", "read", "--wait", "--", "x").out, /fake opencode: amd-tokenlab\/DeepSeek-V4-Flash/);
+});
+
+test("setup keeps saved provider models a later run does not name", () => {
+  const { env, run } = setup();
+  assert.equal(run("setup", "--enable", "opencode-openrouter,opencode-tokenlab", "--opencode-openrouter-coding-model", "a/b:free", "--opencode-tokenlab-coding-model", "DeepSeek-V4-Flash").code, 0);
+  assert.equal(run("setup", "--enable", "codex").code, 0);
+  const saved = readConfig(env).backends;
+  assert.equal(saved["opencode-openrouter"].models.coding, "a/b:free");
+  assert.equal(saved["opencode-openrouter"].models.reasoning, "thinkingmachines/inkling-small:free");
+  assert.deepEqual(saved["opencode-tokenlab"].models, { coding: "DeepSeek-V4-Flash" });
+});
+
+test("setup shows each OpenCode provider and its defaults, and maps a hyphenated backend", () => {
+  const { env, run } = setup();
+  const shown = run("setup").out;
+  assert.match(shown, /^opencode-openrouter opencode, no key, not configured, defaults reasoning=thinkingmachines\/inkling-small:free /m);
+  assert.match(shown, /^opencode-tokenlab opencode, no key, not configured, no default models$/m);
+  assert.equal(run("setup", "--enable", "opencode-tokenlab", "--map", "opencode-tokenlab:sonnet=DeepSeek-V4-Flash").code, 0);
+  assert.deepEqual(readConfig(env).backends["opencode-tokenlab"].tiers, { sonnet: ["DeepSeek-V4-Flash"] });
+});
+
+test("a provider at capacity fails the job with opencode's message, without color codes", () => {
+  const { run } = setup({ FAKE_BUSY: "1" });
+  assert.equal(run("setup", "--enable", "opencode-tokenlab", "--opencode-tokenlab-reasoning-model", "DeepSeek-V4-Flash").code, 0);
+  const r = run("delegate", "--tier", "sonnet", "--backend", "opencode-tokenlab", "--mode", "read", "--wait", "--", "x");
+  assert.equal(r.code, 1);
+  assert.match(r.out.split("\n").at(-1), / failed .*Error: The model is at capacity\. Please try again later\.$/);
+  assert.doesNotMatch(r.out, /\x1b/);
 });
 
 const idOf = (r) => r.out.split(" ")[0];

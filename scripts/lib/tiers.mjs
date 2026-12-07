@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { isOpencode } from "./opencode.mjs";
+
 export const TIERS = Object.freeze(["haiku", "sonnet", "opus", "fable"]);
 
 // The map a backend runs on with no configuration: families only, never a version.
@@ -102,7 +104,7 @@ export function resolveTier(backend, cfg, tier, { listSlugs, saved = {} }) {
   if (!map) return unmapped;
   const served = entriesFor(map, tier);
   if (!served) return { serves: false };
-  if (backend === "openrouter") {
+  if (isOpencode(backend)) {
     return { serves: true, tier: served.tier, model: served.entries[0].originalFamily, effort: null };
   }
   const slugs = listSlugs(backend);

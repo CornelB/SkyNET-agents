@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { OPENCODE_PROVIDERS } from "./opencode.mjs";
 import { runCommand } from "./process.mjs";
 
 export function configPath(env = process.env) {
@@ -13,7 +14,14 @@ export function loadConfig(env = process.env) {
   try {
     const parsed = JSON.parse(fs.readFileSync(configPath(env), "utf8"));
     // Every saved key is kept (timeoutMinutes, tier maps): setup rewrites the file from what it loaded.
-    return { ...parsed, backends: parsed.backends ?? {} };
+    const backends = { ...parsed.backends };
+    // The OpenRouter backend was named `openrouter` before OpenCode providers had one name scheme;
+    // its saved settings (models, tiers, billing, limit) carry over to `opencode-openrouter`.
+    if (backends.openrouter) {
+      backends["opencode-openrouter"] ??= backends.openrouter;
+      delete backends.openrouter;
+    }
+    return { ...parsed, backends };
   } catch {
     return { backends: {} };
   }
@@ -37,8 +45,12 @@ export function detectBackends({ run = runCommand } = {}) {
   const ollama = probe(run, "ollama", ["list"]);
   const opencode = probe(run, "opencode", ["--version"]);
   const opencodeAuth = opencode.ok ? probe(run, "opencode", ["auth", "list"]) : { ok: false, output: "" };
+  const providers = Object.fromEntries(Object.entries(OPENCODE_PROVIDERS).map(([name, provider]) => [name, {
+    installed: opencode.ok,
+    keySet: opencodeAuth.ok && opencodeAuth.output.split("\n").some((line) => line.trimStart().startsWith(provider.label))
+  }]));
   return {
-    openrouter: { installed: opencode.ok, keySet: opencodeAuth.ok && /openrouter/i.test(opencodeAuth.output) },
+    ...providers,
     codex: { installed: codexVersion.ok, loggedIn: codexLogin.ok && /Logged in/.test(codexLogin.output) },
     agy: { installed: probe(run, "agy", ["--version"]).ok },
     ollama: {

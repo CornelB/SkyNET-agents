@@ -1,5 +1,5 @@
 ---
-description: '[Delegate] a task; hand it to Codex, Antigravity, OpenRouter or local Ollama, picked by live usage. Use to hand off or offload a self-contained piece to an external worker, or when told to delegate to Codex, agy or Ollama to save Claude usage. Workers are offline: a piece that needs the network, an MCP server, a connector or the browser stays with Claude. To split work across several agents or Claude subagents, use /skynet:workflow.'
+description: '[Delegate] a task; hand it to Codex, Antigravity, OpenRouter, AMD Token Lab or local Ollama, picked by live usage. Use to hand off or offload a self-contained piece to an external worker, or when told to delegate to Codex, agy or Ollama to save Claude usage. Workers are offline: a piece that needs the network, an MCP server, a connector or the browser stays with Claude. To split work across several agents or Claude subagents, use /skynet:workflow.'
 argument-hint: '[task] to delegate'
 allowed-tools: Bash(node:*), Bash(git:*)
 ---
@@ -19,7 +19,7 @@ The CLI is `node "${CLAUDE_PLUGIN_ROOT}/scripts/skynet.mjs"`.
    <brief>
    BRIEF
    ```
-   `--needs-shell`: the piece must run builds or tests. `--backend`: only when the user named a vendor (Antigravity or Google is `agy`, Codex or OpenAI is `codex`). `--not`: a backend this piece already failed on.
+   `--needs-shell`: the piece must run builds or tests. `--backend`: only when the user named a vendor (Antigravity or Google is `agy`, Codex or OpenAI is `codex`, OpenRouter is `opencode-openrouter`, AMD Token Lab is `opencode-tokenlab`). `--not`: a backend this piece already failed on.
    Add `--parallel` to every writer when more than one writer runs at the same time; each gets its own worktree and branch, merged back when it finishes.
 6. Show only the line each start prints. `<job-id> → <backend> <model> (...)`: the job runs. `→ claude <tier> (...)` with exit 4: no job started, because no backend has a model of that tier with quota and a free slot; run that piece yourself as a subagent of that tier. `no backend: ...` with exit 1: no job; do the piece yourself. Then one Bash call, `run_in_background: true`, for all job ids: `<cli> wait <id> [<id> ...] --any --timeout-s 3000`. It prints each finished job's output and status line and returns at the first finish; exit 3 means others still run, so run it again for the ids left. Run `wait` from the directory the jobs were started in; elsewhere it answers "No job found". Keep working meanwhile.
 7. When a job ends, read its output. For a write job, read `git diff` (or the merge line), then keep or revert the changes. A job that failed goes again at the same tier with `--not <its backend>`. Report one line per job.

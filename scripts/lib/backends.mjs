@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runCommand } from "./process.mjs";
+import { OPENCODE_PROVIDERS, isOpencode } from "./opencode.mjs";
 import { ollamaHostEnv } from "./selector.mjs";
 
 // argv for each backend. Ollama runs through codex --oss so it gets codex's harness and sandbox.
@@ -28,7 +29,8 @@ export function jobScratchDir(jobId) {
   return `${SCRATCH_PREFIX}${jobId}`;
 }
 
-// OpenRouter runs through opencode. Free endpoints may log prompts, so secrets stay out of reach:
+// OpenCode providers (opencode.mjs) run through opencode. A provider may log prompts (free OpenRouter
+// endpoints do), so secrets stay out of reach:
 // outside the tree only the job scratch dirs are open, not the rest of /tmp (other tools' scratch files).
 // The last matching rule wins.
 const OPENCODE_JOB_CONFIG = {
@@ -87,14 +89,14 @@ export function buildInvocation(backend, { mode, cwd, promptFile, outFile, promp
     if (model) args.push("--model", model);
     return { cmd: "agy", args: [...args, `-p=${prompt}`], stdoutFile: outFile };
   }
-  if (backend === "openrouter") {
+  if (isOpencode(backend)) {
     if (!model) {
-      throw new Error("openrouter model not configured");
+      throw new Error(`${backend} model not configured`);
     }
     // --standalone: a private server that sees this job's cwd and env, not the background service.
     // --auto approves "ask" rules, so the job config denies what must stay local: .env files, paths
     // outside the tree but the job scratch dirs, and questions nobody is there to answer.
-    const args = ["run", "--standalone", "-m", `openrouter/${model}`, "--agent", mode === "write" ? "build" : "plan", "--auto", "--", prompt];
+    const args = ["run", "--standalone", "-m", `${OPENCODE_PROVIDERS[backend].prefix}/${model}`, "--agent", mode === "write" ? "build" : "plan", "--auto", "--", prompt];
     return { cmd: "opencode", args, stdoutFile: outFile, env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(OPENCODE_JOB_CONFIG) } };
   }
   throw new Error(`unknown backend ${backend}`);

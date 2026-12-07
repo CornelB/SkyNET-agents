@@ -1,7 +1,7 @@
 {
   "name": "skynet",
   "version": "0.11.0",
-  "description": "Set up, route and track delegated work across Codex, Antigravity, OpenRouter and local Ollama, with usage-aware workflows and orchestration.",
+  "description": "Set up, route and track delegated work across Codex, Antigravity, OpenRouter, AMD Token Lab and local Ollama, with usage-aware workflows and orchestration.",
   "license": "MIT",
   "skills": "./codex-skills/",
   "interface": {

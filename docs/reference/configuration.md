@@ -8,10 +8,15 @@ skynet reads one machine-local file: `$XDG_CONFIG_HOME/skynet/config.json`, defa
     "codex":  { "enabled": true,  "billing": "subscription", "maxParallel": 2,
                 "tiers": { "<tier>": ["<family>@<effort>", "<family>"] } },
     "agy":    { "enabled": true,  "billing": "subscription", "window": "Gemini Models" },
-    "openrouter": {
+    "opencode-openrouter": {
       "enabled": false,
       "billing": "free",
       "models": { "reasoning": "<model id>", "coding": "<model id>", "decision": "<model id>", "fallback": "<model id>" }
+    },
+    "opencode-tokenlab": {
+      "enabled": false,
+      "billing": "free",
+      "models": { "reasoning": "<model id>", "coding": "<model id>" }
     },
     "ollama": { "enabled": true,  "billing": "local" }
   }
@@ -20,31 +25,35 @@ skynet reads one machine-local file: `$XDG_CONFIG_HOME/skynet/config.json`, defa
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `backends.<name>.enabled` | `true`, `false` | `false` | A backend that is not enabled is never picked. Setup enables only the backends named in `--enable`. Keep openrouter off on the free tier: free models share a small daily request cap, and one job spends many requests. |
-| `backends.<name>.billing` | `subscription`, `per-token`, `local`, `free` | `subscription`; `local` for ollama; `free` for openrouter | `per-token` backends rank after ollama. |
-| `backends.openrouter.models.reasoning` | an openrouter.ai model id | `thinkingmachines/inkling-small:free` | Model for read jobs. |
-| `backends.openrouter.models.coding` | an openrouter.ai model id | `poolside/laguna-s-2.1:free` | Model for write jobs. |
-| `backends.openrouter.models.decision` | an openrouter.ai model id | `nvidia/nemotron-3.5-lightning:free` | Small, fast classifier model. Saved only; no job uses it yet. |
-| `backends.openrouter.models.fallback` | an openrouter.ai model id | `openrouter/free` | A job that fails with a rate limit (`429`, "rate limit") retries once on this model. The free router picks a random free model per request. |
+| `backends.<name>.enabled` | `true`, `false` | `false` | A backend that is not enabled is never picked. Setup enables only the backends named in `--enable`. Keep the OpenCode providers off on a free tier: free models share a small daily request cap, and one job spends many requests. |
+| `backends.<name>.billing` | `subscription`, `per-token`, `local`, `free` | `subscription`; `local` for ollama; `free` for the OpenCode providers | `per-token` backends rank after ollama. |
+| `backends.opencode-openrouter.models.reasoning` | an openrouter.ai model id | `thinkingmachines/inkling-small:free` | Model for read jobs. |
+| `backends.opencode-openrouter.models.coding` | an openrouter.ai model id | `poolside/laguna-s-2.1:free` | Model for write jobs. |
+| `backends.opencode-openrouter.models.decision` | an openrouter.ai model id | `nvidia/nemotron-3.5-lightning:free` | Small, fast classifier model. Saved only; no job uses it yet. |
+| `backends.opencode-openrouter.models.fallback` | an openrouter.ai model id | `openrouter/free` | A job that fails with a rate limit (`429`, "rate limit") retries once on this model. The free router picks a random free model per request. |
+| `backends.opencode-tokenlab.models.reasoning` | an AMD Token Lab model id, as `opencode models` lists it after `amd-tokenlab/` | none | Model for read jobs. A job without one is refused (`opencode-tokenlab model not configured`). |
+| `backends.opencode-tokenlab.models.coding` | an AMD Token Lab model id | none | Model for write jobs. Token Lab has no fallback: its rate limit counts per account, so another model gets the same answer. |
 | `backends.agy.window` | a codexbar window name | none: every agy window | The Antigravity usage window that counts for routing. |
 | `backends.<name>.tiers` | per tier (`haiku`, `sonnet`, `opus`, `fable`), an ordered list of `<family>` or `<family>@<effort>` | built in for codex and agy | Which model serves which tier; see [Tiers](#tiers). `setup --map` writes it. |
 | `backends.<name>.maxParallel` | a positive integer | `1` for `local` billing, else `2` | Jobs of this backend that may run at once, counted in every workspace. A backend at its limit is skipped; there is no queue. `setup --max-parallel` writes it. |
 
 | `timeoutMinutes` | minutes | `60` | A job still running after this is killed and recorded as failed (`timed out`). `delegate --timeout-s` overrides it per job. |
 
-Backend names: `codex`, `agy`, `openrouter`, `ollama`.
+Backend names: `codex`, `agy`, `opencode-openrouter`, `opencode-tokenlab`, `ollama`. A config saved before the OpenCode providers had these names keeps working: its `openrouter` entry loads as `opencode-openrouter`, and the next setup saves it under that name.
 
-Delegation treats every worker as offline: a task that needs a remote host or service (ssh, HTTP, a package install, a git fetch or push), an MCP server, a connector, the browser or the session's credentials stays with Claude. Codex, Ollama and agy shells have no network. An OpenRouter job has network but no sandbox, and its provider can log prompts, so it gets no remote work either.
+Delegation treats every worker as offline: a task that needs a remote host or service (ssh, HTTP, a package install, a git fetch or push), an MCP server, a connector, the browser or the session's credentials stays with Claude. Codex, Ollama and agy shells have no network. An OpenCode job has network but no sandbox, and its provider can log prompts, so it gets no remote work either.
 
 Codex and Ollama jobs run in the codex sandbox (`-s read-only` or `workspace-write`, network off by default), so their shell has no network; codex itself still reaches the model, and for Ollama that is the local server, or the server `OLLAMA_SELECTOR` picks: `ssh` fails with "Could not resolve hostname" and a permission error on `/etc/ssh/ssh_config.d/*`, so a remote log read comes back as an access failure, not as "nothing matched". Fetch remote data into a local file first. A job is registered under the directory it was started from; `wait`, `result`, `status` and `cancel` run from another directory do not see it ("No job found").
 
-Every write job gets a scratch dir, `$TMPDIR/skynet-job-<job id>` (`/tmp` when `TMPDIR` is unset), created before the worker starts. The prompt every backend receives tells the worker to put helper scripts, test harnesses and other scratch files there, never in the work tree, and to change only the files the brief asks for. Codex `workspace-write` includes the temp dir, agy's write settings allow `write_file(*)` (its sandbox shell still cannot write anywhere), and the OpenRouter job config allows `$TMPDIR/skynet-job-*` and no other path outside the tree. skynet does not delete scratch dirs; `/tmp` clears them on reboot.
+Every write job gets a scratch dir, `$TMPDIR/skynet-job-<job id>` (`/tmp` when `TMPDIR` is unset), created before the worker starts. The prompt every backend receives tells the worker to put helper scripts, test harnesses and other scratch files there, never in the work tree, and to change only the files the brief asks for. Codex `workspace-write` includes the temp dir, agy's write settings allow `write_file(*)` (its sandbox shell still cannot write anywhere), and the OpenCode job config allows `$TMPDIR/skynet-job-*` and no other path outside the tree. skynet does not delete scratch dirs; `/tmp` clears them on reboot.
 
 Ollama jobs run codex with its own empty `CODEX_HOME` (`<job state root>/codex-oss-home`), so the user's codex config, MCP servers, skills and `AGENTS.md` do not reach the local model.
 
 agy jobs run `agy --sandbox --settings <file>`. The file is this plugin's own: `scripts/agy-settings-read.json` for read jobs, `scripts/agy-settings-write.json` for write jobs. It replaces the permissions in `~/.gemini/antigravity-cli/settings.json` for that run only; the project, and the model when no tier map names one, still come from that file, which skynet never writes. Read jobs may only read files; writes, shell, URL reads, MCP and leaving the sandbox are denied. Write jobs may read, write and run shell commands with `--mode accept-edits`; URL reads and MCP are denied, and a request to leave the sandbox ends the job (a `deny` rule for `unsandboxed` would also deny every sandboxed shell command). The sandbox shell is read-only and has no network, so builds and tests that write files fail: start those jobs with `--needs-shell`, which skips agy. agy's `search_web` tool cannot be turned off.
 
-OpenRouter jobs run `opencode run --standalone --auto`, with `--agent build` for write and `--agent plan` for read. `opencode` reads `OPENROUTER_API_KEY` from the environment. Each job sets `OPENCODE_CONFIG_CONTENT` to deny reads of `.env` files, paths outside the job's tree other than the job scratch dirs (`$TMPDIR/skynet-job-*`, below), and questions. Free OpenRouter endpoints can log prompts, so the brief and the files the model reads leave the machine. opencode has no sandbox: a write job runs shell commands as the user. A write job's fallback retry starts from the tree the first attempt left, partial edits included.
+OpenCode is the harness for two providers, each its own backend: `opencode-openrouter` runs `-m openrouter/<model>` and `opencode-tokenlab` runs `-m amd-tokenlab/<model>`. Jobs run `opencode run --standalone --auto`, with `--agent build` for write and `--agent plan` for read. `opencode` reads the provider key from the environment: `OPENROUTER_API_KEY`, `AMD_TOKENLAB_API_KEY`. Setup reports `key set` when `opencode auth list` names the provider; it never reads the key. Each job sets `OPENCODE_CONFIG_CONTENT` to deny reads of `.env` files, paths outside the job's tree other than the job scratch dirs (`$TMPDIR/skynet-job-*`, below), and questions. Free endpoints can log prompts, so the brief and the files the model reads leave the machine. opencode has no sandbox: a write job runs shell commands as the user. A write job's fallback retry starts from the tree the first attempt left, partial edits included.
+
+A provider that stays busy (HTTP 5xx, "at capacity") or rate-limited is retried by opencode for about 90 seconds; then the job fails with opencode's last error line as its summary, for example `Error: The model is at capacity. Please try again later.`
 
 ## Environment
 
@@ -72,7 +81,7 @@ A job asks for a tier: `haiku`, `sonnet`, `opus` or `fable`, in rising order. `d
 - A backend serves a job when its map has an entry for the job's tier or for a higher one; the lowest such tier is used.
 - When the backend lists no model of a built-in family, its CLI's own model runs (`model unmapped` in its status). When it lists no model of a saved family, the backend does not serve the tier (`<backend> no <tier> model`).
 - Ollama serves the tier `OLLAMA_CODING_MODEL_TIER` declares and every tier below it.
-- OpenRouter is in a funnel only with a `tiers` key; its entries are exact model ids. Without one it runs only by `--backend openrouter`, on `models.coding` or `models.reasoning`.
+- An OpenCode provider is in a funnel only with a `tiers` key; its entries are exact model ids. Without one it runs only by `--backend <name>`, on `models.coding` or `models.reasoning`. Both are `free` by default; in the free group `opencode-openrouter` comes before `opencode-tokenlab`.
 
 An entry names a family, not a version. codex and agy entries resolve at run time to the newest version the backend lists:
 

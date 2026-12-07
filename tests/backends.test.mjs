@@ -102,7 +102,7 @@ test("agy prompt that starts with a dash stays one value", () => {
 });
 
 test("openrouter runs through opencode with a job permission config", () => {
-  const inv = buildInvocation("openrouter", { ...io, mode: "write", model: "poolside/laguna-s-2.1:free" });
+  const inv = buildInvocation("opencode-openrouter", { ...io, mode: "write", model: "poolside/laguna-s-2.1:free" });
   assert.equal(inv.cmd, "opencode");
   assert.deepEqual(inv.args, ["run", "--standalone", "-m", "openrouter/poolside/laguna-s-2.1:free", "--agent", "build", "--auto", "--", "do it"]);
   assert.equal(inv.stdoutFile, "/jobs/out.md");
@@ -116,11 +116,22 @@ test("a job's scratch dir sits under the temp dir", () => {
 });
 
 test("openrouter read uses the plan agent", () => {
-  assert.equal(buildInvocation("openrouter", { ...io, mode: "read", model: "m" }).args[5], "plan");
+  assert.equal(buildInvocation("opencode-openrouter", { ...io, mode: "read", model: "m" }).args[5], "plan");
 });
 
 test("openrouter without a model throws", () => {
-  assert.throws(() => buildInvocation("openrouter", { ...io, mode: "read" }), /openrouter model not configured/);
+  assert.throws(() => buildInvocation("opencode-openrouter", { ...io, mode: "read" }), /opencode-openrouter model not configured/);
+});
+
+test("tokenlab runs through opencode on its own provider prefix", () => {
+  const inv = buildInvocation("opencode-tokenlab", { ...io, mode: "write", model: "DeepSeek-V4-Flash" });
+  assert.equal(inv.cmd, "opencode");
+  assert.deepEqual(inv.args, ["run", "--standalone", "-m", "amd-tokenlab/DeepSeek-V4-Flash", "--agent", "build", "--auto", "--", "do it"]);
+  assert.equal(JSON.parse(inv.env.OPENCODE_CONFIG_CONTENT).permission.read["*.env"], "deny");
+});
+
+test("tokenlab without a model throws", () => {
+  assert.throws(() => buildInvocation("opencode-tokenlab", { ...io, mode: "read" }), /opencode-tokenlab model not configured/);
 });
 
 test("ollama on a selected server sends codex there", () => {

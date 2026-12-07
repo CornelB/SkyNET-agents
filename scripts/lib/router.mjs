@@ -1,6 +1,8 @@
 import { describeGpu, gpuIdle } from "./gpu.mjs";
+import { isOpencode } from "./opencode.mjs";
 
-const BACKENDS = ["codex", "agy", "openrouter", "ollama"];
+// The free group runs in this order: OpenRouter before Token Lab.
+export const BACKENDS = ["codex", "agy", "opencode-openrouter", "opencode-tokenlab", "ollama"];
 const TIERS = ["haiku", "sonnet", "opus", "fable"];
 const PROVIDERS = { agy: "antigravity" };
 
@@ -41,7 +43,7 @@ function resetTime(iso) {
 
 function funnel(role, tier, usage, backends, inClaude) {
   const eligible = BACKENDS.filter((name) => backends[name]?.enabled &&
-    (name !== "openrouter" || Object.hasOwn(backends[name], "tiers")));
+    (!isOpencode(name) || Object.hasOwn(backends[name], "tiers")));
   const group = (billing) => eligible.filter((name) => backends[name].billing === billing)
     .map((name) => ({ step: name, tier }));
   // Sorting needs quota data only; resolving models belongs to the walk.

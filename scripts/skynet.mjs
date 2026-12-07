@@ -12,7 +12,8 @@ import { configPath, detectBackends, loadConfig, saveConfig } from "./lib/config
 import { readStdinIfPiped } from "./lib/fs.mjs";
 import { buildStatusSnapshot, formatElapsedDuration, readStoredJob, resolveCancelableJob, resolveResultJob } from "./lib/job-control.mjs";
 import { gpuIdle, readGpu } from "./lib/gpu.mjs";
-import { handoffLevel, route } from "./lib/router.mjs";
+import { OPENCODE_MODEL_FLAGS, OPENCODE_PROVIDERS } from "./lib/opencode.mjs";
+import { BACKENDS, handoffLevel, route } from "./lib/router.mjs";
 import { selectOllamaServer } from "./lib/selector.mjs";
 import { ensureStateDir, generateJobId, resolveJobLogFile, resolveJobsDir, resolveStateDir, upsertJob, writeJobFile } from "./lib/state.mjs";
 import { TIERS, ollamaTier, parseEntry, readAgySlugs, readCodexSlugs, resolveTier, tierIndex, tierMap } from "./lib/tiers.mjs";
@@ -22,20 +23,9 @@ import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
 import { createWorkerTree, finishWorkerTree } from "./lib/worktree.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
-const BACKENDS = ["codex", "agy", "openrouter", "ollama"];
-
-const DEFAULT_BILLING = { ollama: "local", openrouter: "free" };
-// Free-tier picks (openrouter.ai, Oct 2026): best Intelligence Index score, the coding agent model,
-// a small fast model for classification, and the free router for a rate-limited job's one retry.
-// setup flags override each one.
-const OPENROUTER_MODELS = {
-  reasoning: "thinkingmachines/inkling-small:free",
-  coding: "poolside/laguna-s-2.1:free",
-  decision: "nvidia/nemotron-3.5-lightning:free",
-  fallback: "openrouter/free"
-};
+const DEFAULT_BILLING = { ollama: "local", ...Object.fromEntries(Object.keys(OPENCODE_PROVIDERS).map((name) => [name, "free"])) };
 const RATE_LIMITED = /\b429\b|rate[ -]?limit/i;
-// OpenRouter write jobs run the coding model and read jobs the reasoning model; the other backends have one model.
+// OpenCode provider write jobs run the coding model and read jobs the reasoning model; the other backends have one model.
 // Ollama's model is OLLAMA_CODING_MODEL from the environment (Claude Code settings env); skynet saves none.
 const ollamaModel = () => process.env.OLLAMA_CODING_MODEL || undefined;
 // The calling session is "claude" in Claude Code and "self" anywhere else.
@@ -93,11 +83,12 @@ function settle(workspaceRoot, job) {
   return job;
 }
 
+const presentModels = (models) => Object.fromEntries(Object.entries(models).filter(([, id]) => id));
 const list = (value) => (value ? String(value).split(",").map((s) => s.trim()).filter(Boolean) : []);
 
 // --map <backend>:<tier>=<entry>[,<entry>...] -> [backend, tier, entries]. An empty list removes the tier.
 function parseMap(value) {
-  const match = /^([a-z]+):([a-z]+)=(.*)$/i.exec(value);
+  const match = /^([a-z][a-z-]*):([a-z]+)=(.*)$/i.exec(value);
   if (!match) {
     throw new UsageError(`--map needs <backend>:<tier>=<family>[@<effort>][,...], got ${value}`);
   }
@@ -147,7 +138,11 @@ function setup(options) {
     const state = (name) => (cfg[name] ? `${cfg[name].enabled ? "enabled" : "disabled"} ${cfg[name].billing ?? ""}${roles(cfg[name].models)}${tiers(name)}${limit(name)}`.trim() : "not configured");
     print(`codex ${found.codex.installed ? (found.codex.loggedIn ? "logged in" : "not logged in") : "missing"}, ${state("codex")}`);
     print(`agy ${found.agy.installed ? "installed" : "missing"}, ${state("agy")}`);
-    print(`openrouter ${found.openrouter.installed ? (found.openrouter.keySet ? "opencode, key set" : "opencode, no key") : "opencode missing"}, ${cfg.openrouter ? state("openrouter") : `not configured, defaults${roles(OPENROUTER_MODELS)}`}`);
+    for (const [name, provider] of Object.entries(OPENCODE_PROVIDERS)) {
+      const defaults = presentModels(provider.roles);
+      const unset = `not configured, ${Object.keys(defaults).length ? `defaults${roles(defaults)}` : "no default models"}`;
+      print(`${name} ${found[name].installed ? (found[name].keySet ? "opencode, key set" : "opencode, no key") : "opencode missing"}, ${cfg[name] ? state(name) : unset}`);
+    }
     print(`ollama ${found.ollama.installed ? `models: ${found.ollama.models.join(", ") || "none"}` : "missing"}, ${state("ollama")}`);
     print(`codexbar ${found.codexbar.installed ? "installed" : "missing"}`);
     return 0;
@@ -165,7 +160,11 @@ function setup(options) {
     for (const name of BACKENDS) {
       backends[name] = { ...backends[name], enabled: enabled.includes(name), billing: billing[name] ?? DEFAULT_BILLING[name] ?? "subscription" };
     }
-    backends.openrouter.models = Object.fromEntries(Object.entries(OPENROUTER_MODELS).map(([role, id]) => [role, options[`openrouter-${role}-model`] ?? id]));
+    // A provider role keeps a flag's model, else the saved one, else the default; a role with none is left out.
+    for (const [name, provider] of Object.entries(OPENCODE_PROVIDERS)) {
+      const saved = backends[name].models ?? {};
+      backends[name].models = presentModels(Object.fromEntries(Object.entries(provider.roles).map(([role, id]) => [role, options[`${name}-${role}-model`] ?? saved[role] ?? id])));
+    }
     if (options["agy-window"]) backends.agy.window = options["agy-window"];
   }
   for (const [name, tier, entries] of maps) {
@@ -303,7 +302,7 @@ async function routeCommand(options) {
   return picked.step ? 0 : 1;
 }
 
-// The one prompt every backend gets: codex and ollama read it from the prompt file, agy and openrouter as an argument.
+// The one prompt every backend gets: codex and ollama read it from the prompt file, agy and the OpenCode providers as an argument.
 function composePrompt(brief, { mode, paths, scratchDir }) {
   const parts = [brief.trim()];
   if (paths.length) parts.push(`Scope: work only in ${paths.join(", ")}.`);
@@ -360,7 +359,7 @@ async function delegate(options, positionals) {
     return EXIT_CALLER;
   }
   const backend = picked.backend;
-  // No mapped model: ollama runs its environment's model, openrouter its role model, the others the CLI's own.
+  // No mapped model: ollama runs its environment's model, an OpenCode provider its role model, the others the CLI's own.
   const model = picked.model ?? modelFor(config, backend, options.mode) ?? null;
   const effort = picked.effort ?? null;
   const reason = forced ? `→ ${backend} ${model ?? "own model"} (override)` : picked.line;
@@ -374,7 +373,7 @@ async function delegate(options, positionals) {
   const outFile = path.join(jobsDir, `${id}.out.md`);
   const scratchDir = jobScratchDir(id);
   const prompt = composePrompt(brief, { mode: options.mode, paths: list(options.paths), scratchDir });
-  // Fail before creating anything when the invocation cannot be built (e.g. no ollama or openrouter model).
+  // Fail before creating anything when the invocation cannot be built (e.g. no ollama or OpenCode provider model).
   buildInvocation(backend, { mode: options.mode, cwd: workspaceRoot, promptFile, outFile, prompt, model, effort, ossHome: ossHome() });
   if (picked.key && picked.model && !picked.note) {
     saveResolvedModel(picked.key, picked.model);
@@ -442,7 +441,8 @@ function runBackend(invocation, { cwd, logFile, timeoutS, onSpawn }) {
     }, timeoutS * 1000);
     child.stderr.on("data", (chunk) => {
       fs.appendFileSync(logFile, chunk);
-      const lines = String(chunk).split("\n").map((l) => l.trim()).filter(Boolean);
+      // Color codes are stripped: opencode prints its final `Error: <message>` in color, and that line becomes the job summary.
+      const lines = String(chunk).replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
       if (lines.length) lastErr = lines.at(-1);
     });
     child.on("error", (error) => {
@@ -583,7 +583,7 @@ async function waitFor(options, positionals) {
 async function main(argv) {
   const [command, ...rest] = argv;
   const { options, positionals } = parseArgs(rest, {
-    valueOptions: ["mode", "paths", "backend", "enable", "billing","openrouter-reasoning-model", "openrouter-coding-model", "openrouter-decision-model", "openrouter-fallback-model", "agy-window", "timeout-s", "tier", "role", "not"],
+    valueOptions: ["mode", "paths", "backend", "enable", "billing", ...OPENCODE_MODEL_FLAGS, "agy-window", "timeout-s", "tier", "role", "not"],
     listOptions: ["map", "max-parallel"],
     booleanOptions: ["parallel", "wait", "json", "all", "any", "needs-shell"]
   });
