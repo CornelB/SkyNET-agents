@@ -1,24 +1,24 @@
 import { describeGpu, gpuIdle } from "./gpu.mjs";
-import { isOpencode } from "./opencode.mjs";
+import { BUILTIN, HARNESSES } from "./registry.mjs";
+import { TIERS } from "./tier-names.mjs";
 
-// The free group runs in this order: OpenRouter before Token Lab.
-export const BACKENDS = ["codex", "agy", "opencode-openrouter", "opencode-tokenlab", "ollama"];
-const TIERS = ["haiku", "sonnet", "opus", "fable"];
-const PROVIDERS = { agy: "antigravity" };
+// Routing reads backend definitions (registry.mjs). `definitions` is the built-in list unless the
+// caller passes the list with the user's own backends.
+export const BACKENDS = BUILTIN.map((def) => def.name);
 
-function windowsFor(usage, backend) {
-  const entry = usage.find((item) => item.provider === (PROVIDERS[backend] ?? backend));
+// provider: the name in the usage data; a backend's is its own name unless its definition says otherwise.
+function windowsFor(usage, provider) {
+  const entry = usage.find((item) => item.provider === provider);
   return entry && !entry.error
     ? (entry.windows ?? []).filter((w) => Number.isFinite(w.used_percent))
     : [];
 }
 
-function countedWindows(usage, backend, cfg) {
-  const windows = windowsFor(usage, backend);
-  if (backend === "codex" || backend === "claude") {
-    return windows.filter((w) => w.name === "5h" || w.name === "week");
-  }
-  return cfg.window ? windows.filter((w) => w.name === cfg.window) : windows;
+// The windows that count: the ones the definition names, else the one `backends.<name>.window` names, else all.
+function countedWindows(usage, def, cfg) {
+  const windows = windowsFor(usage, def.usage?.provider ?? def.name);
+  const names = def.usage?.windows ?? (cfg.window ? [cfg.window] : null);
+  return names ? windows.filter((w) => names.includes(w.name)) : windows;
 }
 
 function full(w) {
@@ -41,15 +41,21 @@ function resetTime(iso) {
   return `${day} ${date.toISOString().slice(11, 16)}`;
 }
 
-function funnel(role, tier, usage, backends, inClaude) {
-  const eligible = BACKENDS.filter((name) => backends[name]?.enabled &&
-    (!isOpencode(name) || Object.hasOwn(backends[name], "tiers")));
-  const group = (billing) => eligible.filter((name) => backends[name].billing === billing)
-    .map((name) => ({ step: name, tier }));
+// `backends.<name>.priority`: the lower number is asked first inside a billing group. Default 1.
+const priority = (cfg) => (Number.isFinite(cfg?.priority) ? cfg.priority : 1);
+
+function funnel(role, tier, usage, backends, inClaude, definitions) {
+  // A backend whose models are exact names is in a funnel only with a tier map, its own or a saved one.
+  const eligible = definitions.filter((def) => backends[def.name]?.enabled &&
+    (def.models !== "exact" || def.tiers || Object.hasOwn(backends[def.name], "tiers")));
+  const byPriority = (a, b) => priority(backends[a.name]) - priority(backends[b.name]);
+  // The sort is stable: equal priorities keep the order of the definitions.
+  const members = (billing) => eligible.filter((def) => backends[def.name].billing === billing).sort(byPriority);
+  const group = (billing) => members(billing).map((def) => ({ step: def.name, tier }));
   // Sorting needs quota data only; resolving models belongs to the walk.
-  const subscriptions = group("subscription").map((step) => ({
-    ...step, top: fullest(countedWindows(usage, step.step, backends[step.step]))
-  })).sort((a, b) => Number(Boolean(b.top)) - Number(Boolean(a.top)) ||
+  const subscriptions = members("subscription").map((def) => ({
+    step: def.name, tier, def, top: fullest(countedWindows(usage, def, backends[def.name]))
+  })).sort((a, b) => byPriority(a.def, b.def) || Number(Boolean(b.top)) - Number(Boolean(a.top)) ||
     (a.top && b.top ? a.top.used_percent - b.top.used_percent : 0));
   const session = { step: inClaude ? "claude" : "self", tier };
   if (role === "advisor") {
@@ -64,8 +70,15 @@ function funnel(role, tier, usage, backends, inClaude) {
   ];
 }
 
-function assessBackend(name, tier, input) {
-  const { usage, config, needsShell, not, forced, running, ollama, resolve } = input;
+// facts: what the backend's definition lets routing ask, read only when the walk gets that far:
+//   model, tier   for a backend whose model comes from the environment (`modelEnv`)
+//   select()      the server for the job, or a refusal
+//   readGpu()     the GPU reading, when nothing selects a server
+//   probe()       does the backend's `endpoint` answer
+function assessBackend(def, tier, input) {
+  const { usage, config, needsShell, not, forced, running, facts, resolve } = input;
+  const name = def.name;
+  const fact = facts[name] ?? {};
   const cfg = config.backends?.[name] ?? {};
   let modelInfo = {};
   const answer = (available, status, extra = {}) => ({
@@ -74,36 +87,36 @@ function assessBackend(name, tier, input) {
     status: `${status}${available && modelInfo.note ? `, ${modelInfo.note}` : ""}`
   });
   if (!forced && not.includes(name)) return answer(false, `${name} excluded`);
-  if (name === "ollama" && !ollama.model) return answer(false, "ollama skipped, no model set");
-
-  if (name === "ollama") {
-    const declared = TIERS.indexOf(ollama.tier);
-    if (declared < 0) return answer(false, "ollama skipped, no tier declared");
-    if (TIERS.indexOf(tier) > declared) return answer(false, `ollama no ${tier} model`);
-    modelInfo = { model: ollama.model };
+  if (def.modelEnv) {
+    if (!fact.model) return answer(false, `${name} skipped, no model set`);
+    const declared = TIERS.indexOf(fact.tier);
+    if (declared < 0) return answer(false, `${name} skipped, no tier declared`);
+    if (TIERS.indexOf(tier) > declared) return answer(false, `${name} no ${tier} model`);
+    modelInfo = { model: fact.model };
   } else {
     modelInfo = resolve(name, tier);
     if (!modelInfo.serves) return answer(false, `${name} no ${tier} model`);
   }
-  if (needsShell && name === "agy") return answer(false, "agy shell read-only");
+  if (needsShell && HARNESSES[def.harness]?.shellReadOnly) return answer(false, `${name} shell read-only`);
   const count = running[name] ?? 0;
   const limit = cfg.maxParallel ?? (cfg.billing === "local" ? 1 : 2);
   if (count >= limit) return answer(false, `${name} at limit (${count} running)`);
 
-  const windows = cfg.billing === "subscription" ? countedWindows(usage, name, cfg) : [];
+  const windows = cfg.billing === "subscription" ? countedWindows(usage, def, cfg) : [];
   const blocked = !forced && windows.find(full);
   if (blocked) return answer(false, `${windowStatus(name, blocked)} full until ${resetTime(blocked.resets_at)}`);
 
-  if (name === "ollama") {
-    const selection = ollama.select?.();
+  if (fact.probe && !fact.probe()) return answer(false, `${name} skipped, endpoint down`);
+  if (def.modelEnv) {
+    const selection = fact.select?.();
     if (selection) {
-      if (selection.refused) return answer(false, `ollama skipped, ${selection.refused}`);
-      return answer(true, `ollama ${selection.host ?? "default server"}, selected`, { ollamaHost: selection.host ?? null });
+      if (selection.refused) return answer(false, `${name} skipped, ${selection.refused}`);
+      return answer(true, `${name} ${selection.host ?? "default server"}, selected`, { ollamaHost: selection.host ?? null });
     }
-    const gpu = ollama.readGpu?.();
-    if (!gpu) return answer(true, "ollama local");
+    const gpu = fact.readGpu?.();
+    if (!gpu) return answer(true, `${name} local`);
     const idle = gpuIdle(gpu);
-    return answer(Boolean(forced) || idle, `ollama local, ${describeGpu(gpu)}, ${idle ? "idle" : "busy"}`);
+    return answer(Boolean(forced) || idle, `${name} local, ${describeGpu(gpu)}, ${idle ? "idle" : "busy"}`);
   }
   if (cfg.billing === "per-token" || cfg.billing === "free" || cfg.billing === "local") {
     return answer(true, `${name} ${cfg.billing}`);
@@ -124,17 +137,19 @@ function assessSession(step, tier, usage, not) {
   return answer(true, week ? windowStatus("claude", week) : "claude usage unknown");
 }
 
+// ollama: the facts of the `ollama` backend, for callers that pass them on their own.
 export function route({
   role, tier, usage, config, inClaude, needsShell = false, not = [], forced = null,
-  running = {}, ollama = {}, resolve
+  running = {}, ollama = {}, facts = {}, resolve, definitions = BUILTIN
 }) {
   const requestedTier = role === "advisor" ? "fable" : tier;
-  const input = { usage, config, needsShell, not, forced, running, ollama, resolve };
+  const input = { usage, config, needsShell, not, forced, running, facts: { ollama, ...facts }, resolve };
+  const byName = (name) => definitions.find((def) => def.name === name);
   const steps = forced ? [{ step: forced, tier: requestedTier }] :
-    funnel(role, requestedTier, usage, config.backends ?? {}, inClaude);
+    funnel(role, requestedTier, usage, config.backends ?? {}, inClaude, definitions);
   const visited = [];
   const result = (pick, statuses, overLimit = false) => {
-    const backend = pick && BACKENDS.includes(pick.step) ? pick.step : null;
+    const backend = pick && byName(pick.step) ? pick.step : null;
     const label = backend ? `${backend} ${pick.model ?? "own model"}` : `${pick?.step} ${pick?.tier}`;
     return {
       step: pick?.step ?? null, backend, tier: pick?.tier ?? requestedTier,
@@ -144,8 +159,8 @@ export function route({
     };
   };
   for (const { step, tier: stepTier } of steps) {
-    const assessed = BACKENDS.includes(step) ? assessBackend(step, stepTier, input) :
-      assessSession(step, stepTier, usage, not);
+    const def = byName(step);
+    const assessed = def ? assessBackend(def, stepTier, input) : assessSession(step, stepTier, usage, not);
     if (assessed.available) return result(assessed, [assessed.status, ...visited.map((s) => s.status)]);
     visited.push(assessed);
   }
@@ -164,7 +179,7 @@ const HANDOFF = {
 };
 const LEVELS = ["named", "independent", "all"];
 
-export function handoffLevel(usage, { ollamaIdle = false, config, now = new Date() } = {}) {
+export function handoffLevel(usage, { ollamaIdle = false, config, now = new Date(), definitions = BUILTIN } = {}) {
   const week = windowsFor(usage, "claude").find((w) => w.name === "week");
   const used = week?.used_percent ?? null;
   let level = used === null ? "named" : used >= 90 ? "all" : used >= 70 ? "independent" : "named";
@@ -174,10 +189,11 @@ export function handoffLevel(usage, { ollamaIdle = false, config, now = new Date
     source += ", GPU idle";
   }
   let raisedBy = null;
-  for (const name of BACKENDS) {
+  for (const def of definitions) {
+    const name = def.name;
     const cfg = config?.backends?.[name];
     if (!cfg?.enabled || cfg.billing !== "subscription") continue;
-    const windows = countedWindows(usage, name, cfg);
+    const windows = countedWindows(usage, def, cfg);
     if (windows.some(full)) continue;
     for (const w of windows) {
       if (w.name !== "week" && w.window_minutes !== 10080) continue;

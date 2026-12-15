@@ -1,27 +1,19 @@
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { BUILTIN, HARNESSES, builtin } from "./registry.mjs";
+import { TIERS, tierIndex } from "./tier-names.mjs";
 
-import { isOpencode } from "./opencode.mjs";
+export { readAgySlugs } from "./harnesses/agy.mjs";
+export { readCodexSlugs } from "./harnesses/codex.mjs";
+export { TIERS, tierIndex };
 
-export const TIERS = Object.freeze(["haiku", "sonnet", "opus", "fable"]);
-
-// The map a backend runs on with no configuration: families only, never a version.
+// The map a backend runs on with no configuration, from its definition: families only, never a version.
 // A tier in `backends.<name>.tiers` replaces that tier here.
-export const DEFAULT_TIERS = Object.freeze({
-  codex: Object.freeze({ haiku: ["luna"], sonnet: ["terra"], opus: ["sol"], fable: ["astra@high"] }),
-  agy: Object.freeze({ haiku: ["hydrogen@medium"], sonnet: ["hydrogen@high"], opus: ["neon@xhigh"], fable: ["neon@xhigh", "carbon@high"] })
-});
+export const DEFAULT_TIERS = Object.freeze(Object.fromEntries(BUILTIN.filter((def) => def.tiers).map((def) => [def.name, def.tiers])));
 
-export function tierMap(backend, cfg) {
-  const defaults = DEFAULT_TIERS[backend];
+// definition: the backend's definition; without one, the built-in backend of that name.
+export function tierMap(backend, cfg, definition = builtin(backend)) {
+  const defaults = definition?.tiers;
   if (!defaults) return Object.hasOwn(cfg ?? {}, "tiers") ? cfg.tiers : null;
   return { ...defaults, ...cfg?.tiers };
-}
-
-export function tierIndex(name) {
-  return typeof name === "string" ? TIERS.indexOf(name.trim().toLowerCase()) : -1;
 }
 
 export function parseEntry(value) {
@@ -73,38 +65,18 @@ export function resolveSlug(slugs, entry, { effortInSlug }) {
   return newest;
 }
 
-export function readCodexSlugs({ env = process.env } = {}) {
-  try {
-    const home = env.CODEX_HOME || path.join(env.HOME || os.homedir(), ".codex");
-    const cache = JSON.parse(fs.readFileSync(path.join(home, "models_cache.json"), "utf8"));
-    if (!Array.isArray(cache?.models)) return null;
-    return cache.models.filter((model) => model?.visibility !== "hide" && typeof model?.slug === "string").map((model) => model.slug);
-  } catch {
-    return null;
-  }
-}
-
-export function readAgySlugs({ spawn = spawnSync } = {}) {
-  try {
-    const result = spawn("agy", ["models"], { encoding: "utf8", timeout: 10000, killSignal: "SIGKILL" });
-    if (result.error || result.status !== 0 || result.signal) return null;
-    return (result.stdout ?? "").split(/\r?\n/).filter((line) => line.includes("\t")).map((line) => line.split("\t")[0]);
-  } catch {
-    return null;
-  }
-}
-
 export function ollamaTier(env = process.env) {
   return TIERS[tierIndex(env.OLLAMA_CODING_MODEL_TIER)] ?? null;
 }
 
-export function resolveTier(backend, cfg, tier, { listSlugs, saved = {} }) {
+export function resolveTier(backend, cfg, tier, { listSlugs, saved = {}, definition = builtin(backend) }) {
   const unmapped = { serves: true, model: null, effort: null, note: "model unmapped" };
-  const map = tierMap(backend, cfg);
+  const map = tierMap(backend, cfg, definition);
   if (!map) return unmapped;
   const served = entriesFor(map, tier);
   if (!served) return { serves: false };
-  if (isOpencode(backend)) {
+  // Exact model ids run as written: no version resolution, no effort.
+  if (definition?.models === "exact") {
     return { serves: true, tier: served.tier, model: served.entries[0].originalFamily, effort: null };
   }
   const slugs = listSlugs(backend);
@@ -113,7 +85,7 @@ export function resolveTier(backend, cfg, tier, { listSlugs, saved = {} }) {
     if (slugs === null) {
       return { serves: true, tier: served.tier, model: saved[key] ?? null, effort: entry.effort, key, note: "model list unreadable" };
     }
-    const model = resolveSlug(slugs, entry, { effortInSlug: backend === "agy" });
+    const model = resolveSlug(slugs, entry, { effortInSlug: Boolean(HARNESSES[definition?.harness]?.effortInSlug) });
     if (model !== null) {
       return { serves: true, tier: served.tier, model, effort: entry.effort, key };
     }

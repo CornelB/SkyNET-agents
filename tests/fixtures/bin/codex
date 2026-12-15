@@ -7,6 +7,8 @@ if (process.env.FAKE_CODEX_ENV_LOG && process.env.CODEX_OSS_BASE_URL) {
   fs.appendFileSync(process.env.FAKE_CODEX_ENV_LOG, `CODEX_OSS_BASE_URL=${process.env.CODEX_OSS_BASE_URL}\n`);
 }
 const args = process.argv.slice(2);
+// Appends its arguments, one JSON line per run, to $FAKE_CODEX_ARGS_LOG when set.
+if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, `${JSON.stringify(args)}\n`);
 const out = args[args.indexOf("-o") + 1];
 const mode = process.env.FAKE_MODE ?? "ok";
 if (mode === "fail") {

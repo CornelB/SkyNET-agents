@@ -1,13 +1,12 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { OPENCODE_PROVIDERS } from "./opencode.mjs";
 import { runCommand } from "./process.mjs";
+import { configDir } from "./registry.mjs";
 
 export function configPath(env = process.env) {
-  const base = env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), ".config");
-  return path.join(base, "skynet", "config.json");
+  return path.join(configDir(env), "config.json");
 }
 
 export function loadConfig(env = process.env) {

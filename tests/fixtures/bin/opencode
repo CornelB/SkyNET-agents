@@ -6,6 +6,10 @@ import fs from "node:fs";
 const args = process.argv.slice(2);
 const model = args[args.indexOf("-m") + 1];
 if (process.env.FAKE_PROMPT_LOG) fs.appendFileSync(process.env.FAKE_PROMPT_LOG, `${args[args.indexOf("--") + 1]}\n`);
+// Appends the job configuration (OPENCODE_CONFIG_CONTENT) to $FAKE_OPENCODE_CONFIG_LOG when both are set.
+if (process.env.FAKE_OPENCODE_CONFIG_LOG && process.env.OPENCODE_CONFIG_CONTENT) {
+  fs.appendFileSync(process.env.FAKE_OPENCODE_CONFIG_LOG, `${process.env.OPENCODE_CONFIG_CONTENT}\n`);
+}
 if (process.env.FAKE_BUSY) {
   // What opencode prints after its retries give up on a provider at capacity (HTTP 503), colors included.
   process.stderr.write("\x1b[91m\x1b[1mError: \x1b[0mThe model is at capacity. Please try again later.\n");
