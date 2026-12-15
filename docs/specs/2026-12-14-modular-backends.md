@@ -103,7 +103,7 @@ Kept as they are: the `openrouter` to `opencode-openrouter` rename in `loadConfi
 
 ## Worked example: a local llama.cpp server
 
-`~/.config/skynet/backends/<name>.json`, from the committed template `docs/how-to/backend.template.json`:
+`~/.config/skynet/backends/<name>.json`, from the template in `docs/how-to/add-a-backend.md`:
 
 ```json
 {

@@ -1,6 +1,6 @@
 # skynet
 
-A Claude Code plugin that delegates work to Codex, Antigravity (`agy`), OpenCode (OpenRouter, AMD Token Lab) or local Ollama. It picks the backend from live usage (codexbar) and the machine's billing setup, so Claude and Codex quota lasts longer. Workers edit the tree directly and keep their own scratch files in a per-job temp dir (`$TMPDIR/skynet-job-<job id>`), so only the files a brief asks for change; the lead reviews the diff.
+A Claude Code plugin that delegates work to Codex, Antigravity (`agy`), OpenCode (OpenRouter, AMD Token Lab), local Ollama, or a model server of your own. It picks the backend from live usage (codexbar) and the machine's billing setup, so Claude and Codex quota lasts longer. Workers edit the tree directly and keep their own scratch files in a per-job temp dir (`$TMPDIR/skynet-job-<job id>`), so only the files a brief asks for change; the lead reviews the diff.
 
 ## Needs
 
@@ -39,6 +39,10 @@ Then run `/skynet:setup`.
 
 Configuration and routing rules: [docs/reference/configuration.md](docs/reference/configuration.md).
 
+## Your own backend
+
+A server with an OpenAI-compatible API (llama.cpp `llama-server`, for example) becomes a backend with one JSON file in `~/.config/skynet/backends/`: its address, its models per tier and its context size. The job runs through `opencode` or `codex`. No plugin file changes: [docs/how-to/add-a-backend.md](docs/how-to/add-a-backend.md).
+
 ## Tiers
 
 A job asks for a tier (`delegate --tier`), named after the Claude families. Each backend serves a tier with a model family, and skynet runs the newest version of that family the backend lists. The map below is built in, so a new install needs no setup for it; `setup --map` replaces a tier for one backend.
@@ -52,13 +56,13 @@ A job asks for a tier (`delegate --tier`), named after the Claude families. Each
 | AMD Token Lab    | -     | -      | -    | -     |
 | Ollama           | -     | -      | -    | -     |
 
-Ollama and OpenCode provider models vary per setup. Ollama serves the tier `OLLAMA_CODING_MODEL_TIER` declares, and every tier below it. An OpenCode provider joins a funnel only with a saved map.
+Ollama and OpenCode provider models vary per setup. Ollama serves the tier `OLLAMA_CODING_MODEL_TIER` declares, and every tier below it. An OpenCode provider joins a funnel only with a saved map. A backend of your own serves the tiers its file names.
 
 A backend serves a job when it has a model of the job's tier or a higher one.
 
 ## Funnels
 
-Each job walks the funnel of its role and takes the first step that serves its tier and is not skipped. A step is skipped when its weekly window is above 80% or its 5h window is at 90% or more; a per-token backend is never skipped on quota. A backend that already runs its limit of jobs (two by default, one for a local backend) is skipped too. When the Claude subagent step is the answer, skynet starts no job and the session runs the piece itself.
+Each job walks the funnel of its role and takes the first step that serves its tier and is not skipped. A step is skipped when its weekly window is above 80% or its 5h window is at 90% or more; a per-token backend is never skipped on quota. A backend that already runs its limit of jobs (two by default, one for a local backend) is skipped too. Backends of one billing kind are asked in the order of their `priority` (`setup --priority`), the lower number first. When the Claude subagent step is the answer, skynet starts no job and the session runs the piece itself.
 
 ```mermaid
 flowchart LR
