@@ -275,9 +275,9 @@ function runningJobs() {
 }
 
 // What routing may ask each backend (router.mjs assessBackend): the definition's own facts, and for
-// a backend with an endpoint whether its server answers. Read only when a walk gets that far.
+// a backend with an endpoint whether its server answers (it has startSeconds to do so). Read only when a walk gets that far.
 const backendFacts = () => Object.fromEntries(DEFINITIONS.map((def) =>
-  [def.name, def.facts ? def.facts() : def.endpoint ? { probe: () => probeEndpoint(def) } : {}]));
+  [def.name, def.facts ? def.facts() : def.endpoint ? { probe: () => probeEndpoint(def, { wait: true }) } : {}]));
 
 function parseTier(value, usage) {
   if (tierIndex(value ?? "") < 0) {

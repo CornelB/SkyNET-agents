@@ -43,6 +43,7 @@ const FIELDS = {
   harness: (value) => ENDPOINT_HARNESSES.includes(value),
   billing: (value) => BILLING.includes(value),
   maxParallel: positiveInteger,
+  startSeconds: positiveInteger,
   apiKeyEnv: (value) => typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
 };
 const REQUIRED = ["endpoint", "tiers", "contextWindow"];
@@ -104,6 +105,9 @@ export function withDefinitionDefaults(config, definitions) {
 const PROBE = fileURLToPath(new URL("./probe-endpoint.mjs", import.meta.url));
 
 // Does the backend's server run? Synchronous, because routing is: a child asks GET <endpoint>/models.
-export function probeEndpoint(def, { spawn = spawnSync } = {}) {
-  return spawn(process.execPath, [PROBE, `${def.endpoint}/models`], { stdio: "ignore", timeout: 5000, killSignal: "SIGKILL" }).status === 0;
+// wait: give a server that starts on its first connection the definition's startSeconds to answer.
+export function probeEndpoint(def, { spawn = spawnSync, wait = false } = {}) {
+  const seconds = wait ? def.startSeconds ?? 0 : 0;
+  return spawn(process.execPath, [PROBE, `${def.endpoint}/models`, String(seconds)],
+    { stdio: "ignore", timeout: (seconds + 5) * 1000, killSignal: "SIGKILL" }).status === 0;
 }

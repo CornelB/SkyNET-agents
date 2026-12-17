@@ -69,6 +69,7 @@ A JSON file in `$XDG_CONFIG_HOME/skynet/backends/` (default `~/.config/skynet/ba
 | `billing` | no | `local`, `free`, `subscription`, `per-token` | `local` |
 | `maxParallel` | no | a positive integer | `1` for `local`, else `2` |
 | `apiKeyEnv` | no | the name of an environment variable | no key is sent |
+| `startSeconds` | no | seconds, a positive integer | routing does not wait |
 
 - A file with another key, without a required field, with a value that is not valid, or with a name that is not allowed is not used. `setup`, `route` and `delegate` print `skynet: backend <file>: <reason>` on stderr; the other backends still work. Not allowed as a name: a built-in backend name, `claude`, `self`, `openrouter`, `codexbar`.
 - `backends.<name>` in `config.json` has the same keys as for a built-in backend. A saved `billing` or `maxParallel` replaces the one in the file, and a saved tier replaces that tier of the file.

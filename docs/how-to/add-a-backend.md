@@ -4,7 +4,7 @@ skynet can send jobs to a model server that you run, for example a llama.cpp `ll
 
 ## Before you start
 
-- The server runs. skynet does not start or stop it.
+- The server runs, or starts on its first connection (see `startSeconds`). skynet does not start or stop it.
 - One of the agent programs is installed: `opencode` or `codex`. skynet does not talk to the server itself; the agent program does.
 - The server has the API that the agent program uses:
 
@@ -34,6 +34,7 @@ Create `~/.config/skynet/backends/<name>.json` (`$XDG_CONFIG_HOME/skynet/backend
 | `billing` | no | How the server is paid: `local`, `free`, `subscription` or `per-token`. Without it: `local`. It decides the place of the backend in a funnel; see [Routing](../reference/configuration.md#routing). |
 | `maxParallel` | no | The jobs that may run at once. Without it: 1 for `local`, else 2. |
 | `apiKeyEnv` | no | The name of the environment variable that holds the key of the server. Put the name here, never the key. Without it no key is sent. |
+| `startSeconds` | no | For a server that starts on its first connection (for example a systemd socket unit): the seconds a job waits for it to answer before the backend is skipped. Without it a job does not wait. `setup` never waits. |
 
 A file with any other key is not used.
 
@@ -51,7 +52,7 @@ The backend has its own line:
 <name> endpoint up, not configured
 ```
 
-- `endpoint down`: the server did not answer `GET <endpoint>/models` in 2 seconds.
+- `endpoint down`: the server did not answer `GET <endpoint>/models` in 2 seconds. A server that starts on its first connection shows `down` here until it is up.
 - A line `skynet: backend <file>: <reason>` instead: the file is not used. The reason names the field.
 
 ## 3. Enable it

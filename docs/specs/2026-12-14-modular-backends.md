@@ -48,6 +48,7 @@ One JSON file. Data only. A key that is not in this table makes the file invalid
 | `billing` | no | Billing kind used when setup is given none: `local`, `free`, `subscription`, `per-token`. Absent: `local`. |
 | `maxParallel` | no | Default job limit. Absent: 1 for `local`, else 2, as for every backend. |
 | `apiKeyEnv` | no | Name of the environment variable that holds the server's key. The harness reads it; skynet never reads or stores the key. Absent: no key is sent. |
+| `startSeconds` | no | Seconds a job waits for `GET <endpoint>/models` to answer before the backend is skipped, for a server that starts on its first connection. Absent: no wait. `setup` never waits. |
 
 The server must offer the API of the harness: `POST <endpoint>/chat/completions` for opencode, `POST <endpoint>/responses` for codex. A job on a server without it fails with the harness's error line as its summary.
 

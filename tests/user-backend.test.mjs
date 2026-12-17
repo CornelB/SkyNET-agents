@@ -8,7 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { buildInvocation } from "../scripts/lib/backends.mjs";
-import { BUILTIN, loadDefinitions, parseUserDefinition, withDefinitionDefaults } from "../scripts/lib/registry.mjs";
+import { BUILTIN, loadDefinitions, parseUserDefinition, probeEndpoint, withDefinitionDefaults } from "../scripts/lib/registry.mjs";
 import { route } from "../scripts/lib/router.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -263,4 +263,26 @@ test("setup saves a priority only for the backend --priority names, and keeps it
     const r = run("setup", "--priority", bad);
     assert.deepEqual([r.code, r.err], [2, `skynet: --priority needs <backend>=<n|first|last>, got ${bad}`]);
   }
+});
+
+test("a job waits startSeconds for a server that starts on its first connection; setup does not wait", async (t) => {
+  // The server answers only 1.5 seconds after it starts, as one behind a socket unit does while it loads.
+  const late = spawn(process.execPath, ["-e", `
+    const s = require("node:http").createServer((_, res) => res.end("{}"));
+    setTimeout(() => s.listen(0, "127.0.0.1", () => console.log(s.address().port)), 1500);`], { stdio: ["ignore", "pipe", "ignore"] });
+  t.after(() => late.kill());
+  const free = await new Promise((resolve) => {
+    const s = spawnSync(process.execPath, ["-e", `const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });`]);
+    resolve(Number(s.stdout));
+  });
+  assert.equal(probeEndpoint(definition({ endpoint: `http://127.0.0.1:${free}/v1`, startSeconds: 10 })), false, "no wait without wait");
+  const port = await new Promise((resolve) => late.stdout.once("data", (chunk) => resolve(Number(chunk))));
+  assert.equal(probeEndpoint(definition({ endpoint: `http://127.0.0.1:${port}/v1`, startSeconds: 10 }), { wait: true }), true);
+  assert.equal(parse({ ...FILE, startSeconds: 0 }).problem, "startSeconds not valid");
+});
+
+test("a server that never answers is skipped when startSeconds is over", () => {
+  const started = Date.now();
+  assert.equal(probeEndpoint(definition({ startSeconds: 2 }), { wait: true }), false);
+  assert.ok(Date.now() - started >= 2000);
 });
