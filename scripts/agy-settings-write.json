@@ -1,6 +1,12 @@
 {
   "permissions": {
     "allow": ["read_file(*)", "write_file(*)", "command(*)"],
-    "deny": ["read_url(*)", "mcp(*)"]
+    "deny": [
+      "read_url(*)",
+      "mcp(*)",
+      "command(regex:^([^[:space:]]*/)?(rm|rmdir|unlink)([[:space:]].*)?$)",
+      "command(regex:^([^[:space:]]*/)?git[[:space:]]+rm([[:space:]].*)?$)",
+      "command(regex:^([^[:space:]]*/)?find[[:space:]]+(.*[[:space:]])?-delete([[:space:]].*)?$)"
+    ]
   }
 }
